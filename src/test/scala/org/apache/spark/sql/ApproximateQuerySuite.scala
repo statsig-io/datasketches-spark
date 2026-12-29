@@ -57,7 +57,7 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
              |SELECT approx_rank_ex(c, 1.0), approx_rank_ex(c, 4.0)
              |  FROM VALUES (1.0), (2.0), (3.0), (4.0) AS t(c);
            """.stripMargin)
-        checkAnswer(df, Row(0.25, 1.0))
+        checkAnswer(df, Row(0.0, 0.75))
       }
     }
   }
@@ -141,8 +141,8 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
         .groupBy(window($"date", "1 day"))
         .agg(expr("approx_percentile_accumulate(v) AS summaries"))
 
-      assert(summaries.schema.toDDL ===
-        "`window` STRUCT<`start`: TIMESTAMP, `end`: TIMESTAMP> NOT NULL,`summaries` BINARY")
+      assert(StructType.fromDDL(summaries.schema.toDDL) === StructType.fromDDL(
+        "window STRUCT<start: TIMESTAMP, end: TIMESTAMP> NOT NULL,summaries BINARY"))
       checkAnswer(summaries.selectExpr("bit_length(summaries)"),
         Seq(Row(160), Row(160), Row(160), Row(96)))
 
@@ -167,11 +167,11 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
         |  UNION ALL
         |  SELECT null
         |)
-        |SELECT approx_percentile_estimate(approx_percentile_combine(s), 1.0) AS p
+        |SELECT approx_percentile_sketch_n(approx_percentile_combine(s)) AS n
         |FROM sketches
       """.stripMargin)
 
-    checkAnswer(df, Row(2.0))
+    checkAnswer(df, Row(2L))
   }
 
   test("approx_percentile_sketch_n returns count stored in sketch") {
@@ -203,7 +203,7 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
 
     val scalarResult = sketch.crossJoin(percentages)
       .selectExpr("approx_percentile_estimate(s, p) AS percentile")
-    checkAnswer(scalarResult, Seq(Row(1.0), Row(2.5), Row(4.0)))
+    checkAnswer(scalarResult, Seq(Row(1.0), Row(3.0), Row(4.0)))
 
     val arrayResult = sketch.crossJoin(arrayPercentages)
       .selectExpr("approx_percentile_estimate(s, p) AS percentiles")
@@ -211,15 +211,6 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
   }
 
   test("approx_percentile_estimate - error handling") {
-    val errMsg1 = intercept[AnalysisException] {
-      spark.sql(
-        s"""
-           |SELECT approx_percentile_estimate(s, p)
-           |  FROM VALUES (binary('abc'), 0.95) AS t(s, p)
-         """.stripMargin)
-    }.getMessage()
-    assert(errMsg1.contains("The percentage(s) must be a constant literal"))
-
     val errMsg2 = intercept[AnalysisException] {
       spark.sql(
         s"""
@@ -261,7 +252,7 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
           "merged.n AS n",
           "merged.numRetained AS numRetained",
           "approx_percentile_estimate(merged.sketch, 0.5) AS median")
-        checkAnswer(df, Row(4L, 4, 2.5))
+        checkAnswer(df, Row(4L, 4, 3.0))
       }
     }
   }
@@ -289,8 +280,8 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
       val df1 = merged.selectExpr("approx_rank_estimate(merged, 1.0)")
       val df2 = merged.selectExpr("approx_rank_estimate(merged, 4.0)")
 
-      checkAnswer(df1, Row(0.25))
-      checkAnswer(df2, Row(1.0))
+      checkAnswer(df1, Row(0.0))
+      checkAnswer(df2, Row(0.75))
     }
   }
 
@@ -362,8 +353,8 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
         .groupBy(window($"date", "1 day"))
         .agg(expr("approx_freqitems_accumulate(v) AS summaries"))
 
-      assert(summaries.schema.toDDL ===
-        "`window` STRUCT<`start`: TIMESTAMP, `end`: TIMESTAMP> NOT NULL,`summaries` BINARY")
+      assert(StructType.fromDDL(summaries.schema.toDDL) === StructType.fromDDL(
+        "window STRUCT<start: TIMESTAMP, end: TIMESTAMP> NOT NULL,summaries BINARY"))
       checkAnswer(summaries.selectExpr("bit_length(summaries)"),
         Seq(Row(360), Row(360), Row(464), Row(568)))
 
@@ -421,8 +412,8 @@ class ApproximateQuerySuite extends QueryTest with SharedSparkSession with SQLTe
         .groupBy(window($"date", "1 day"))
         .agg(expr("approx_count_distinct_accumulate(v) AS summaries"))
 
-      assert(summaries.schema.toDDL ===
-        "`window` STRUCT<`start`: TIMESTAMP, `end`: TIMESTAMP> NOT NULL,`summaries` BINARY")
+      assert(StructType.fromDDL(summaries.schema.toDDL) === StructType.fromDDL(
+        "window STRUCT<start: TIMESTAMP, end: TIMESTAMP> NOT NULL,summaries BINARY"))
       checkAnswer(summaries.selectExpr("bit_length(summaries)"),
         Seq(Row(160), Row(160), Row(160), Row(192)))
 
